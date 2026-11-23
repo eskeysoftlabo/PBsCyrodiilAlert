@@ -71,7 +71,7 @@ end
 print("\n== 1. load ==")
 Fire(EVENT_ADD_ON_LOADED, "PBsCyrodiilAlert")
 addon = PBS_CYRODIIL_ALERT
-check("version read from manifest", addon.version, "2.8.1")
+check("version read from manifest", addon.version, "2.8.2")
 check("slash command registered", type(SLASH_COMMANDS["/pbalert"]), "function")
 check("short slash registered", type(SLASH_COMMANDS["/pbca"]), "function")
 check("no timer before the world exists", TimerRunning(), false)
@@ -235,7 +235,7 @@ check("a resource is not listed while it is switched off", Said("Chalman Mine"),
 print("\n== 14. status ==")
 ClearOutput()
 Slash("")
-check("says the build", Said("PB\u{2019}s CyrodiilAlert 2.8.1"), true)
+check("says the build", Said("PB\u{2019}s CyrodiilAlert 2.8.2"), true)
 check("says the period", Said("watching every 5 s"), true)
 check("says what it watches", Said("Keeps and outposts, Towns"), true)
 check("says your alliance", Said("your alliance: Ebonheart Pact"), true)
@@ -1386,7 +1386,7 @@ check("dashed while fighting cuts it", addon.map.links[2].texture, "EsoUI/Art/Av
 check("faint when nobody holds it", addon.map.links[3].colour[4], 0.2)
 check("under the keeps", road.drawLevel < chalman.icon.drawLevel, true)
 check("over the tiles", road.drawLevel > addon.map.tiles[1].drawLevel, true)
-check("read for the campaign in front of us", TransitQueried[#TransitQueried], BGQUERY_LOCAL)
+check("read for the campaign in front of us", TransitLastQueried, BGQUERY_LOCAL)
 check("thin at this size, not the world map's ribbon", road.thickness < 8, true)
 -- The world map on a city: the links stay put, like the keeps.
 CurrentMapId = CITY_MAP_ID
@@ -1711,7 +1711,112 @@ check("by 1080", fallbackHeight, 1080)
 GuiRoot.GetDimensions = realDimensions
 Slash("reset")
 
-print("\n== 40. every row on the panel can be read ==")
+print("\n== 40. a long session keeps nothing it does not need ==")
+-- Everything on, a busy campaign churning for two simulated hours: attacks, owners changing,
+-- the group moving, the world map going up to Tamriel and back, zoning in and out, the
+-- artifact and scrolls, population answers, status prints. What the add-on holds after the
+-- second hour must be what it held after the first: the same controls, the same timers, the
+-- same amount of state. A table that grows with time fails here before it reaches a console.
+ResetWorld()
+SetGroup({ { tag = "group1", me = true }, { tag = "group2", place = { 0.6, 0.3 }, leader = true } })
+SetSelectionData({ { id = 7, population = { [AD] = CAMPAIGN_POP_HIGH, [EP] = CAMPAIGN_POP_MEDIUM, [DC] = CAMPAIGN_POP_LOW } } })
+SetObjectives({
+	{ keepId = 900, objectiveId = 1, bg = BGQUERY_LOCAL, objectiveType = OBJECTIVE_DAEDRIC_WEAPON,
+	  name = "Volendrung", state = OBJECTIVE_CONTROL_STATE_FLAG_HELD, pinType = MAP_PIN_TYPE_AVA_DAEDRIC_ARTIFACT_VOLENDRUNG_ALDMERI },
+})
+for _, command in ipairs({ "map on", "board on", "hud on", "offense on", "offense ours off", "log both",
+	"hud held on", "hud fight on", "hud taken on", "hud scroll on" }) do Slash(command) end
+
+local controlsMade = 0
+local realCreateControl, realCreateWindow = WINDOW_MANAGER.CreateControl, WINDOW_MANAGER.CreateTopLevelWindow
+WINDOW_MANAGER.CreateControl = function(...) controlsMade = controlsMade + 1; return realCreateControl(...) end
+WINDOW_MANAGER.CreateTopLevelWindow = function(...) controlsMade = controlsMade + 1; return realCreateWindow(...) end
+
+-- Every entry reachable from the add-on, and from the functions' own upvalues.
+local function Held()
+	local seenTables, count = {}, 0
+	local function walk(value)
+		if type(value) == "table" then
+			if seenTables[value] then return end
+			seenTables[value] = true
+			for key, inner in pairs(value) do
+				count = count + 1
+				walk(key); walk(inner)
+			end
+		elseif type(value) == "function" then
+			if seenTables[value] then return end
+			seenTables[value] = true
+			local index = 1
+			while true do
+				local name, upvalue = debug.getupvalue(value, index)
+				if not name then break end
+				walk(upvalue)
+				index = index + 1
+			end
+		end
+	end
+	-- The stand-in client's own controls are reached through the add-on and record what is
+	-- done to them; they are walked too, so a control that piles up anchors would show.
+	walk(addon)
+	return count
+end
+local function Timers()
+	local running = 0
+	for _, name in ipairs({ "PBsCyrodiilAlert", "PBsCyrodiilAlertMapTick", "PBsCyrodiilAlertHUDUpdate" }) do
+		if UpdateRunning(name) then running = running + 1 end
+	end
+	return running
+end
+
+local tick = 0
+local function Hour()
+	for _ = 1, 3600 do
+		tick = tick + 1
+		if tick % 7 == 0 then SetKeep(VLASTARUS, { attacked = tick % 14 == 0 }) end
+		if tick % 11 == 0 then SetKeep(ARRIUS, { attacked = tick % 22 == 0 }) end
+		if tick % 97 == 0 then SetKeep(MINE, { alliance = ({ AD, EP, DC })[tick % 3 + 1] }) end
+		if tick % 13 == 0 then GroupMembers[2].place = { (tick % 100) / 100, 0.5 } end
+		if tick % 300 == 0 then CurrentScene = INVENTORY_SCENE; CurrentMapId = TAMRIEL_MAP_ID end
+		if tick % 300 == 20 then CurrentScene = HUD_SCENE; CurrentMapId = CYRODIIL_MAP_ID end
+		if tick % 600 == 50 then CurrentMapId = CITY_MAP_ID end
+		if tick % 600 == 80 then CurrentMapId = CYRODIIL_MAP_ID end
+		if tick % 1800 == 100 then EmitArtifactSpawned() end
+		if tick % 1800 == 700 then EmitArtifactState(OBJECTIVE_CONTROL_STATE_UNKNOWN, OBJECTIVE_CONTROL_STATE_FLAG_HELD, nil, AD) end
+		if tick % 1800 == 1500 then EmitArtifactState(OBJECTIVE_CONTROL_STATE_FLAG_HELD, OBJECTIVE_CONTROL_STATE_UNKNOWN, nil, AD) end
+		if tick % 900 == 300 then EmitScroll(OBJECTIVE_CONTROL_EVENT_FLAG_TAKEN, "Ghartok", CHALMAN, "Someone", AD) end
+		if tick % 300 == 150 then Fire(EVENT_CAMPAIGN_SELECTION_DATA_CHANGED) end
+		if tick % 2400 == 1200 then SetInAvA(false); Fire(EVENT_PLAYER_ACTIVATED) end
+		if tick % 2400 == 1300 then SetInAvA(true); Fire(EVENT_PLAYER_ACTIVATED) end
+		if tick % 1200 == 600 then Slash("") end
+		Advance(1)
+		if tick % 600 == 0 then ClearOutput() end
+	end
+	-- End each hour in the same place: in Cyrodiil, on the HUD, settled.
+	SetInAvA(true); CurrentScene = HUD_SCENE; CurrentMapId = CYRODIIL_MAP_ID
+	Fire(EVENT_PLAYER_ACTIVATED)
+	Advance(10)
+	ClearOutput()
+end
+
+Hour()
+local heldAfterOne, controlsAfterOne, timersAfterOne = Held(), controlsMade, Timers()
+Hour()
+local heldAfterTwo, controlsAfterTwo, timersAfterTwo = Held(), controlsMade, Timers()
+check("no control made in the second hour that the first did not", controlsAfterTwo, controlsAfterOne)
+check("the same timers running", timersAfterTwo, timersAfterOne)
+-- The live state moves a little with what is going on at the moment the hour ends (who is
+-- under attack, how many alert lines are up), so it is held to a small band, not to the entry.
+check("the state held after two hours is what it was after one (+/- 2%)",
+	math.abs(heldAfterTwo - heldAfterOne) <= heldAfterOne * 0.02, true)
+print(string.format("     held entries: %d after one hour, %d after two; controls made %d", heldAfterOne, heldAfterTwo, controlsAfterTwo))
+
+WINDOW_MANAGER.CreateControl, WINDOW_MANAGER.CreateTopLevelWindow = realCreateControl, realCreateWindow
+SetGroup({})
+SetSelectionData({})
+SetObjectives({})
+ClearOutput()
+
+print("\n== 41. every row on the panel can be read ==")
 -- LibHarvensAddonSettings calls getFunction on every row when it builds and when it updates.
 -- One row that answers with nil -- or throws -- takes the whole settings panel down with it,
 -- which is exactly what a slider did on a live console: its reader's name was derived from the
@@ -1744,7 +1849,7 @@ for _, row in ipairs(PanelRows) do
 end
 check("and every slider reads back what it was set to", table.concat(roundTrips, ", "), "")
 
-print("\n== 41. the panel ==")
+print("\n== 42. the panel ==")
 -- A heading with nothing under it draws as an empty collapsible row. Every heading has to be
 -- followed by something that is not another heading, and the panel must not end on one.
 local emptySections = {}
@@ -1758,7 +1863,7 @@ for index, row in ipairs(PanelRows) do
 end
 -- The name the settings library is given. It carries the typographic apostrophe: with an
 -- ASCII one the library ate the whole "PB's " and the panel was called "CyrodiilAlert".
-check("the panel is named after the add-on", PanelTitle, "PB\u{2019}s CyrodiilAlert 2.8.1")
+check("the panel is named after the add-on", PanelTitle, "PB\u{2019}s CyrodiilAlert 2.8.2")
 -- Byte positions, not characters: the apostrophe is three bytes, which is exactly the sort of
 -- thing that makes a string comparison look right and be wrong.
 check("with the prefix intact", PanelTitle:find("PB\u{2019}s ", 1, true), 1)
@@ -1772,7 +1877,7 @@ check("and the panel agrees", PanelRow("Towns").getFunction(), false)
 PanelRow("Towns").setFunction(true)
 check("and the panel can set it back", addon:GroupEnabled("towns"), true)
 
-print("\n== 42. the two languages line up ==")
+print("\n== 43. the two languages line up ==")
 local english = CollectStringKeys(ADDON_DIR .. "/lang/strings.lua")
 local japanese = CollectStringKeys(ADDON_DIR .. "/lang/jp.lua")
 local missing, extra = {}, {}

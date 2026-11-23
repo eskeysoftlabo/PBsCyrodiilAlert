@@ -594,8 +594,10 @@ TransitLinks = {
 	{ from = 12, to = 20, type = 3, owner = ALLIANCE_ALDMERI_DOMINION },
 	{ from = 11, to = 12, type = 1, owner = ALLIANCE_NONE },
 }
-TransitQueried = {}
-function GetNumKeepTravelNetworkLinks(bgContext) TransitQueried[#TransitQueried + 1] = bgContext; return #TransitLinks end
+-- Only the last campaign context asked for is kept: a list of every call grew without end in
+-- a long soak and read as a leak.
+TransitLastQueried = nil
+function GetNumKeepTravelNetworkLinks(bgContext) TransitLastQueried = bgContext; return #TransitLinks end
 function GetKeepTravelNetworkLinkInfo(index, bgContext)
 	local link = TransitLinks[index]
 	local a, b = KeepPlaces[link.from], KeepPlaces[link.to]
@@ -615,7 +617,7 @@ SCENE_MANAGER = { GetCurrentScene = function() return CurrentScene end }
 function GetAddOnManager()
 	return {
 		GetNumAddOns = function() return 1 end,
-		GetAddOnInfo = function(_, i) return "PBsCyrodiilAlert", "|cFF69B4PB's CyrodiilAlert|r 2.8.1" end,
+		GetAddOnInfo = function(_, i) return "PBsCyrodiilAlert", "|cFF69B4PB's CyrodiilAlert|r 2.8.2" end,
 	}
 end
 
