@@ -71,7 +71,7 @@ end
 print("\n== 1. load ==")
 Fire(EVENT_ADD_ON_LOADED, "PBsCyrodiilAlert")
 addon = PBS_CYRODIIL_ALERT
-check("version read from manifest", addon.version, "2.8.2")
+check("version read from manifest", addon.version, "2.8.3")
 check("slash command registered", type(SLASH_COMMANDS["/pbalert"]), "function")
 check("short slash registered", type(SLASH_COMMANDS["/pbca"]), "function")
 check("no timer before the world exists", TimerRunning(), false)
@@ -235,7 +235,7 @@ check("a resource is not listed while it is switched off", Said("Chalman Mine"),
 print("\n== 14. status ==")
 ClearOutput()
 Slash("")
-check("says the build", Said("PB\u{2019}s CyrodiilAlert 2.8.2"), true)
+check("says the build", Said("PB\u{2019}s CyrodiilAlert 2.8.3"), true)
 check("says the period", Said("watching every 5 s"), true)
 check("says what it watches", Said("Keeps and outposts, Towns"), true)
 check("says your alliance", Said("your alliance: Ebonheart Pact"), true)
@@ -565,8 +565,17 @@ check("your own alliance is marked", BoardSaid("> Ebonheart Pact"), true)
 check("and the others are not", BoardSaid("> Aldmeri"), false)
 -- Normalised to upper case on the way in, like every other colour the add-on stores.
 check("each line in its alliance's colour", BoardColour("Ebonheart Pact"), "E2352D")
--- Score order, so the alliance in front is the top line.
-check("ordered by score", BoardText():find("Ebonheart") < BoardText():find("Aldmeri"), true)
+-- The campaign selection screen's own order, whatever the scores: Aldmeri, Ebonheart,
+-- Daggerfall. Ebonheart has the highest score here, and is still second.
+local text = BoardText()
+check("Aldmeri first, though Ebonheart leads on score", text:find("Aldmeri") < text:find("Ebonheart"), true)
+check("then Ebonheart, then Daggerfall", text:find("Ebonheart") < text:find("Daggerfall"), true)
+SetCampaign({ scores = { [AD] = 100, [EP] = 200, [DC] = 99999 } })
+Advance(10)
+text = BoardText()
+check("and the order does not move when the scores do", text:find("Aldmeri") < text:find("Ebonheart")
+	and text:find("Ebonheart") < text:find("Daggerfall"), true)
+SetCampaign({ scores = { [AD] = 9000, [EP] = 12345, [DC] = 3000 } })
 
 -- The under-attack column is ours: no API answers it, so it comes off the same pass.
 SetKeep(ARRIUS, { attacked = true })
@@ -1863,7 +1872,7 @@ for index, row in ipairs(PanelRows) do
 end
 -- The name the settings library is given. It carries the typographic apostrophe: with an
 -- ASCII one the library ate the whole "PB's " and the panel was called "CyrodiilAlert".
-check("the panel is named after the add-on", PanelTitle, "PB\u{2019}s CyrodiilAlert 2.8.2")
+check("the panel is named after the add-on", PanelTitle, "PB\u{2019}s CyrodiilAlert 2.8.3")
 -- Byte positions, not characters: the apostrophe is three bytes, which is exactly the sort of
 -- thing that makes a string comparison look right and be wrong.
 check("with the prefix intact", PanelTitle:find("PB\u{2019}s ", 1, true), 1)
